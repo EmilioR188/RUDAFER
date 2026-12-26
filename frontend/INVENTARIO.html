@@ -35,6 +35,51 @@
         .modal-form label { font-size: 13px; font-weight: 600; margin-bottom: 5px; }
         .modal-form input, .modal-form select { padding: 10px; border-radius: 6px; border: 1px solid #ccc; font-size: 14px; }
         .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+
+        /* Estilos para paginación (1 2 3 4 ...) */
+        .inventory-pagination {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding-top: 16px;
+        }
+        .pagination-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+        }
+        .page-btn {
+            min-width: 36px;
+            height: 36px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border, #d0d5dd);
+            background: var(--surface-2, #f8f9fa);
+            color: var(--text, #111827);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .page-btn:hover:not(:disabled) {
+            border-color: var(--primary, #2563eb);
+        }
+        .page-btn.active {
+            background: var(--primary, #2563eb);
+            color: #fff;
+            border-color: var(--primary, #2563eb);
+        }
+        .page-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .pagination-ellipsis {
+            padding: 0 4px;
+            color: var(--muted, #6b7280);
+            user-select: none;
+        }
     </style>
 </head>
 
@@ -298,6 +343,7 @@
                         <span class="pagination-info" id="pagination-info">
                             Mostrando productos registrados
                         </span>
+                        <div class="pagination-controls" id="pagination-controls" aria-label="Paginación de productos"></div>
                     </div>
                 </section>
 
@@ -394,32 +440,35 @@
     <!-- JAVASCRIPT DINÁMICO COMPLETO -->
     <script>
         let listaProductosGlobal = [];
+        let productosFiltradosActuales = [];
+        let paginaActual = 1;
+        const ITEMS_POR_PAGINA = 20;
         const STOCK_MINIMO_DEFAULT = 5;
 
         // 1. CARGAR PRODUCTOS DESDE LA API EN JAVA
         async function cargarProductosDesdeBD() {
-    const tbody = document.getElementById('tabla-productos-body');
-    const idSucursal = obtenerSucursalActiva(); // Obtenemos la sucursal activa
+            const tbody = document.getElementById('tabla-productos-body');
+            const idSucursal = obtenerSucursalActiva(); // Obtenemos la sucursal activa
 
-    try {
-        const respuesta = await fetch(`https://rudafer-api.onrender.com/api/productos?idSucursal=${idSucursal}`);
-        if (!respuesta.ok) throw new Error('Error en la respuesta del servidor');
+            try {
+                const respuesta = await fetch(`https://rudafer-api.onrender.com/api/productos?idSucursal=${idSucursal}`);
+                if (!respuesta.ok) throw new Error('Error en la respuesta del servidor');
 
-        listaProductosGlobal = await respuesta.json();
-        
-        poblarSelectsFiltro(listaProductosGlobal);
-        aplicarFiltros();
+                listaProductosGlobal = await respuesta.json();
+                
+                poblarSelectsFiltro(listaProductosGlobal);
+                aplicarFiltros(true);
 
-    } catch (error) {
-        console.error('Error al conectar con la API de Java:', error);
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="7" style="text-align: center; color: var(--danger, #e74c3c); padding: 25px;">
-                    Error de conexión con el servidor Java (rudafer-api.onrender.com).
-                </td>
-            </tr>`;
-    }
-}
+            } catch (error) {
+                console.error('Error al conectar con la API de Java:', error);
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" style="text-align: center; color: var(--danger, #e74c3c); padding: 25px;">
+                            Error de conexión con el servidor Java (rudafer-api.onrender.com).
+                        </td>
+                    </tr>`;
+            }
+        }
 
         // 2. POBLAR DESPLEGABLES CON VALORES REALES DE MYSQL
         function poblarSelectsFiltro(productos) {
@@ -449,10 +498,14 @@
             }
         }
 
-        // 3. FILTRADO Y BÚSQUEDA EN TIEMPO REAL
-        function aplicarFiltros() {
+        // 3. FILTRADO, ORDENAMIENTO Y PAGINACIÓN EN TIEMPO REAL
+        function aplicarFiltros(resetPagina = true) {
+            if (resetPagina) paginaActual = 1;
+
             const tbody = document.getElementById('tabla-productos-body');
             const contador = document.getElementById('cantidad-productos');
+            const infoPag = document.getElementById('pagination-info');
+            const controlesPag = document.getElementById('pagination-controls');
 
             const inputBuscador = document.getElementById('buscar-producto');
             const textoBusqueda = inputBuscador ? inputBuscador.value.toLowerCase().trim() : '';
@@ -474,8 +527,8 @@
                 const nombre = (p.nombre || '').toLowerCase();
                 const marca = (p.marca || '').toLowerCase();
                 const categoria = (p.categoria || '').toLowerCase();
-                const stock = parseInt(p.stock || 0);
-                const stockMin = p.stockMinimo !== undefined ? parseInt(p.stockMinimo) : STOCK_MINIMO_DEFAULT;
+                const stock = parseInt(p.stock || 0, 10);
+                const stockMin = p.stockMinimo !== undefined ? parseInt(p.stockMinimo, 10) : STOCK_MINIMO_DEFAULT;
 
                 let estadoCalculado = 'disponible';
                 if (stock === 0) {
@@ -499,11 +552,13 @@
             // Ordenamiento
             filtrados.sort((a, b) => {
                 if (ordenSelec === 'nombre') return (a.nombre || '').localeCompare(b.nombre || '');
-                if (ordenSelec === 'stock') return parseInt(b.stock || 0) - parseInt(a.stock || 0);
+                if (ordenSelec === 'stock') return parseInt(b.stock || 0, 10) - parseInt(a.stock || 0, 10);
                 if (ordenSelec === 'precio') return parseFloat(b.precioVenta ?? b.precio ?? 0) - parseFloat(a.precioVenta ?? a.precio ?? 0);
-                if (ordenSelec === 'recientes') return parseInt(b.id || 0) - parseInt(a.id || 0);
+                if (ordenSelec === 'recientes') return parseInt(b.id || 0, 10) - parseInt(a.id || 0, 10);
                 return 0;
             });
+
+            productosFiltradosActuales = filtrados;
 
             if (contador) {
                 contador.textContent = `${filtrados.length} producto(s) encontrado(s)`;
@@ -516,15 +571,24 @@
                             No se encontraron productos que coincidan con los filtros.
                         </td>
                     </tr>`;
+                if (infoPag) infoPag.textContent = 'Mostrando 0 productos';
+                if (controlesPag) controlesPag.innerHTML = '';
                 return;
             }
 
+            const totalPaginas = Math.ceil(filtrados.length / ITEMS_POR_PAGINA);
+            if (paginaActual > totalPaginas) paginaActual = totalPaginas;
+
+            const inicio = (paginaActual - 1) * ITEMS_POR_PAGINA;
+            const fin = Math.min(inicio + ITEMS_POR_PAGINA, filtrados.length);
+            const paginaItems = filtrados.slice(inicio, fin);
+
             tbody.innerHTML = '';
-            filtrados.forEach(p => {
+            paginaItems.forEach(p => {
                 const inicial = p.nombre ? p.nombre.charAt(0).toUpperCase() : 'P';
                 const precioFormateado = Number(p.precioVenta ?? p.precio ?? 0).toFixed(2);
-                const stock = parseInt(p.stock || 0);
-                const stockMin = p.stockMinimo !== undefined ? parseInt(p.stockMinimo) : STOCK_MINIMO_DEFAULT;
+                const stock = parseInt(p.stock || 0, 10);
+                const stockMin = p.stockMinimo !== undefined ? parseInt(p.stockMinimo, 10) : STOCK_MINIMO_DEFAULT;
 
                 let badgeClass = 'status-badge success';
                 let badgeText = 'Disponible';
@@ -565,6 +629,58 @@
                 `;
                 tbody.appendChild(fila);
             });
+
+            if (infoPag) {
+                infoPag.textContent = `Mostrando ${inicio + 1}–${fin} de ${filtrados.length} productos (Página ${paginaActual} de ${totalPaginas})`;
+            }
+            renderizarPaginacion(totalPaginas);
+        }
+
+        function irAPagina(numPagina) {
+            const totalPaginas = Math.ceil(productosFiltradosActuales.length / ITEMS_POR_PAGINA);
+            if (numPagina < 1 || numPagina > totalPaginas || numPagina === paginaActual) return;
+            paginaActual = numPagina;
+            aplicarFiltros(false);
+            document.querySelector('.inventory-table-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function renderizarPaginacion(totalPaginas) {
+            const container = document.getElementById('pagination-controls');
+            if (!container) return;
+            container.innerHTML = '';
+            if (totalPaginas <= 1) return;
+
+            const crearBoton = (label, pagina, { disabled = false, active = false, ariaLabel = '' } = {}) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `page-btn${active ? ' active' : ''}`;
+                btn.textContent = label;
+                btn.disabled = disabled;
+                if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
+                btn.addEventListener('click', () => irAPagina(pagina));
+                return btn;
+            };
+
+            const crearElipsis = () => {
+                const span = document.createElement('span');
+                span.className = 'pagination-ellipsis';
+                span.textContent = '...';
+                return span;
+            };
+
+            container.appendChild(crearBoton('‹', paginaActual - 1, { disabled: paginaActual === 1, ariaLabel: 'Página anterior' }));
+
+            const rango = new Set([1, totalPaginas, paginaActual - 1, paginaActual, paginaActual + 1]);
+            const paginasOrdenadas = [...rango].filter(p => p >= 1 && p <= totalPaginas).sort((a, b) => a - b);
+
+            let previa = 0;
+            for (const p of paginasOrdenadas) {
+                if (p - previa > 1) container.appendChild(crearElipsis());
+                container.appendChild(crearBoton(String(p), p, { active: p === paginaActual, ariaLabel: `Página ${p}` }));
+                previa = p;
+            }
+
+            container.appendChild(crearBoton('›', paginaActual + 1, { disabled: paginaActual === totalPaginas, ariaLabel: 'Página siguiente' }));
         }
 
         // 4. FUNCIONALIDAD ELIMINAR PRODUCTO
@@ -592,7 +708,6 @@
         // 5. FUNCIONALIDAD EDITAR PRODUCTO (MODAL)
         async function abrirModalEditar(id) {
             try {
-                // Buscamos el producto en la lista global cargada
                 const p = listaProductosGlobal.find(item => item.id === id);
                 if (!p) return;
 
@@ -625,7 +740,7 @@
         document.getElementById('formEditar').addEventListener('submit', async function(e) {
             e.preventDefault();
 
-            const idProductoActual = parseInt(document.getElementById('edit-id').value);
+            const idProductoActual = parseInt(document.getElementById('edit-id').value, 10);
             const productoOriginal = listaProductosGlobal.find(item => Number(item.id) === idProductoActual);
             const productoActualizado = {
                 id: idProductoActual,
@@ -637,10 +752,10 @@
                 fila: document.getElementById('edit-fila').value || '',
                 precioCompra: parseFloat(document.getElementById('edit-precioCompra').value) || 0.0,
                 precioVenta: parseFloat(document.getElementById('edit-precioVenta').value) || 0.0,
-                stockActual: parseInt(document.getElementById('edit-stock').value) || 0,
-                stockMinimo: parseInt(document.getElementById('edit-stockMinimo').value) || 5,
-                idCategoria: parseInt(document.getElementById('edit-idCategoria').value) || 1,
-                idProveedor: parseInt(productoOriginal?.idProveedor) || 0,
+                stockActual: parseInt(document.getElementById('edit-stock').value, 10) || 0,
+                stockMinimo: parseInt(document.getElementById('edit-stockMinimo').value, 10) || 5,
+                idCategoria: parseInt(document.getElementById('edit-idCategoria').value, 10) || 1,
+                idProveedor: parseInt(productoOriginal?.idProveedor, 10) || 0,
                 idSucursal: obtenerSucursalActiva()
             };
 
@@ -682,19 +797,21 @@
             const filtroEstado = document.getElementById("filtro-estado");
             const ordenProd = document.getElementById("orden-productos");
 
+            const onFiltroChange = () => aplicarFiltros(true);
+
             if (buscador) {
-                buscador.addEventListener("input", aplicarFiltros);
-                buscador.addEventListener("keyup", aplicarFiltros);
+                buscador.addEventListener("input", onFiltroChange);
+                buscador.addEventListener("keyup", onFiltroChange);
             }
-            if (filtroCat) filtroCat.addEventListener("change", aplicarFiltros);
-            if (filtroMarca) filtroMarca.addEventListener("change", aplicarFiltros);
-            if (filtroEstado) filtroEstado.addEventListener("change", aplicarFiltros);
-            if (ordenProd) ordenProd.addEventListener("change", aplicarFiltros);
+            if (filtroCat) filtroCat.addEventListener("change", onFiltroChange);
+            if (filtroMarca) filtroMarca.addEventListener("change", onFiltroChange);
+            if (filtroEstado) filtroEstado.addEventListener("change", onFiltroChange);
+            if (ordenProd) ordenProd.addEventListener("change", onFiltroChange);
 
             if (busquedaGlobal && buscador) {
                 busquedaGlobal.addEventListener("input", function () {
                     buscador.value = this.value;
-                    aplicarFiltros();
+                    aplicarFiltros(true);
                 });
             }
         });
@@ -718,7 +835,6 @@
     <div class="footer-container">
         <div class="footer-col footer-brand">
             <div class="footer-logo-box">
-                <!-- Imagen enlazada y con tamaño controlado para que no quede gigante -->
                 <a href="Quienes.Somos.html">
                     <img src="assets/2+2.png" alt="Logo Equipo 2+2" class="footer-logo" style="max-width: 55px; height: auto; display: block;">
                 </a>
@@ -728,7 +844,6 @@
         </div>
 
         <div class="footer-col">
-            <!-- Título y texto con enlace a Quienes.Somos.html -->
             <h4><a href="Quienes.Somos.html" style="color: inherit; text-decoration: none;">¿Quiénes somos?</a></h4>
             <p>
                 Somos expertos en análisis de logística y optimización de procesos dedicados al desarrollo y soporte de sistemas eficientes. 
