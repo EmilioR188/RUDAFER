@@ -17,6 +17,53 @@
             document.documentElement.classList.add("dark-mode");
         }
     </script>
+
+    <style>
+        /* Estilos para paginación (1 2 3 4 ...) */
+        .inventory-pagination {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding-top: 16px;
+        }
+        .pagination-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+        }
+        .page-btn {
+            min-width: 36px;
+            height: 36px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border, #d0d5dd);
+            background: var(--surface-2, #f8f9fa);
+            color: var(--text, #111827);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .page-btn:hover:not(:disabled) {
+            border-color: var(--primary, #2563eb);
+        }
+        .page-btn.active {
+            background: var(--primary, #2563eb);
+            color: #fff;
+            border-color: var(--primary, #2563eb);
+        }
+        .page-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .pagination-ellipsis {
+            padding: 0 4px;
+            color: var(--muted, #6b7280);
+            user-select: none;
+        }
+    </style>
 </head>
 
 <body>
@@ -222,6 +269,7 @@
                         <span class="pagination-info" id="pagination-info">
                             Mostrando productos disponibles en catálogo
                         </span>
+                        <div class="pagination-controls" id="pagination-controls" aria-label="Paginación de catálogo"></div>
                     </div>
                 </section>
 
@@ -240,6 +288,9 @@
     <!-- JAVASCRIPT DEL CATÁLOGO DE CONSULTA -->
     <script>
         let listaProductosGlobal = [];
+        let productosFiltradosActuales = [];
+        let paginaActual = 1;
+        const ITEMS_POR_PAGINA = 20;
         const STOCK_MINIMO_DEFAULT = 5;
 
         // 1. CARGAR PRODUCTOS DESDE LA API EN JAVA
@@ -253,7 +304,7 @@
                 listaProductosGlobal = await respuesta.json();
                 
                 poblarSelectsFiltro(listaProductosGlobal);
-                aplicarFiltros();
+                aplicarFiltros(true);
 
             } catch (error) {
                 console.error('Error al conectar con la API:', error);
@@ -294,10 +345,14 @@
             }
         }
 
-        // 3. FILTRADO, BÚSQUEDA Y RENDERIZADO
-        function aplicarFiltros() {
+        // 3. FILTRADO, BÚSQUEDA, PAGINACIÓN Y RENDERIZADO
+        function aplicarFiltros(resetPagina = true) {
+            if (resetPagina) paginaActual = 1;
+
             const tbody = document.getElementById('tabla-productos-body');
             const contador = document.getElementById('cantidad-productos');
+            const infoPag = document.getElementById('pagination-info');
+            const controlesPag = document.getElementById('pagination-controls');
 
             const inputBuscador = document.getElementById('buscar-producto');
             const textoBusqueda = inputBuscador ? inputBuscador.value.toLowerCase().trim() : '';
@@ -319,8 +374,8 @@
                 const nombre = (p.nombre || '').toLowerCase();
                 const marca = (p.marca || '').toLowerCase();
                 const categoria = (p.categoria || '').toLowerCase();
-                const stock = parseInt(p.stock || 0);
-                const stockMin = p.stockMinimo !== undefined ? parseInt(p.stockMinimo) : STOCK_MINIMO_DEFAULT;
+                const stock = parseInt(p.stock || 0, 10);
+                const stockMin = p.stockMinimo !== undefined ? parseInt(p.stockMinimo, 10) : STOCK_MINIMO_DEFAULT;
 
                 let estadoCalculado = 'disponible';
                 if (stock === 0) {
@@ -344,10 +399,12 @@
             // Ordenamiento (usando precioVenta)
             filtrados.sort((a, b) => {
                 if (ordenSelec === 'nombre') return (a.nombre || '').localeCompare(b.nombre || '');
-                if (ordenSelec === 'stock') return parseInt(b.stock || 0) - parseInt(a.stock || 0);
+                if (ordenSelec === 'stock') return parseInt(b.stock || 0, 10) - parseInt(a.stock || 0, 10);
                 if (ordenSelec === 'precio') return parseFloat(b.precioVenta || 0) - parseFloat(a.precioVenta || 0);
                 return 0;
             });
+
+            productosFiltradosActuales = filtrados;
 
             if (contador) {
                 contador.textContent = `${filtrados.length} producto(s) encontrado(s)`;
@@ -360,15 +417,24 @@
                             No se encontraron productos que coincidan con los filtros.
                         </td>
                     </tr>`;
+                if (infoPag) infoPag.textContent = 'Mostrando 0 productos';
+                if (controlesPag) controlesPag.innerHTML = '';
                 return;
             }
 
+            const totalPaginas = Math.ceil(filtrados.length / ITEMS_POR_PAGINA);
+            if (paginaActual > totalPaginas) paginaActual = totalPaginas;
+
+            const inicio = (paginaActual - 1) * ITEMS_POR_PAGINA;
+            const fin = Math.min(inicio + ITEMS_POR_PAGINA, filtrados.length);
+            const paginaItems = filtrados.slice(inicio, fin);
+
             tbody.innerHTML = '';
-            filtrados.forEach(p => {
+            paginaItems.forEach(p => {
                 const inicial = p.nombre ? p.nombre.charAt(0).toUpperCase() : 'P';
                 const precioFormateado = parseFloat(p.precioVenta || 0).toFixed(2);
-                const stock = parseInt(p.stock || 0);
-                const stockMin = p.stockMinimo !== undefined ? parseInt(p.stockMinimo) : STOCK_MINIMO_DEFAULT;
+                const stock = parseInt(p.stock || 0, 10);
+                const stockMin = p.stockMinimo !== undefined ? parseInt(p.stockMinimo, 10) : STOCK_MINIMO_DEFAULT;
 
                 // Formato de Ubicación: Estante - Fila
                 const estanteVal = (p.estante && p.estante.trim() !== '') ? p.estante : '-';
@@ -405,6 +471,58 @@
                 `;
                 tbody.appendChild(fila);
             });
+
+            if (infoPag) {
+                infoPag.textContent = `Mostrando ${inicio + 1}–${fin} de ${filtrados.length} productos (Página ${paginaActual} de ${totalPaginas})`;
+            }
+            renderizarPaginacion(totalPaginas);
+        }
+
+        function irAPagina(numPagina) {
+            const totalPaginas = Math.ceil(productosFiltradosActuales.length / ITEMS_POR_PAGINA);
+            if (numPagina < 1 || numPagina > totalPaginas || numPagina === paginaActual) return;
+            paginaActual = numPagina;
+            aplicarFiltros(false);
+            document.querySelector('.inventory-table-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function renderizarPaginacion(totalPaginas) {
+            const container = document.getElementById('pagination-controls');
+            if (!container) return;
+            container.innerHTML = '';
+            if (totalPaginas <= 1) return;
+
+            const crearBoton = (label, pagina, { disabled = false, active = false, ariaLabel = '' } = {}) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `page-btn${active ? ' active' : ''}`;
+                btn.textContent = label;
+                btn.disabled = disabled;
+                if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
+                btn.addEventListener('click', () => irAPagina(pagina));
+                return btn;
+            };
+
+            const crearElipsis = () => {
+                const span = document.createElement('span');
+                span.className = 'pagination-ellipsis';
+                span.textContent = '...';
+                return span;
+            };
+
+            container.appendChild(crearBoton('‹', paginaActual - 1, { disabled: paginaActual === 1, ariaLabel: 'Página anterior' }));
+
+            const rango = new Set([1, totalPaginas, paginaActual - 1, paginaActual, paginaActual + 1]);
+            const paginasOrdenadas = [...rango].filter(p => p >= 1 && p <= totalPaginas).sort((a, b) => a - b);
+
+            let previa = 0;
+            for (const p of paginasOrdenadas) {
+                if (p - previa > 1) container.appendChild(crearElipsis());
+                container.appendChild(crearBoton(String(p), p, { active: p === paginaActual, ariaLabel: `Página ${p}` }));
+                previa = p;
+            }
+
+            container.appendChild(crearBoton('›', paginaActual + 1, { disabled: paginaActual === totalPaginas, ariaLabel: 'Página siguiente' }));
         }
 
         // 4. LISTENERS E INICIALIZACIÓN
@@ -418,19 +536,21 @@
             const filtroEstado = document.getElementById("filtro-estado");
             const ordenProd = document.getElementById("orden-productos");
 
+            const onFiltroChange = () => aplicarFiltros(true);
+
             if (buscador) {
-                buscador.addEventListener("input", aplicarFiltros);
-                buscador.addEventListener("keyup", aplicarFiltros);
+                buscador.addEventListener("input", onFiltroChange);
+                buscador.addEventListener("keyup", onFiltroChange);
             }
-            if (filtroCat) filtroCat.addEventListener("change", aplicarFiltros);
-            if (filtroMarca) filtroMarca.addEventListener("change", aplicarFiltros);
-            if (filtroEstado) filtroEstado.addEventListener("change", aplicarFiltros);
-            if (ordenProd) ordenProd.addEventListener("change", aplicarFiltros);
+            if (filtroCat) filtroCat.addEventListener("change", onFiltroChange);
+            if (filtroMarca) filtroMarca.addEventListener("change", onFiltroChange);
+            if (filtroEstado) filtroEstado.addEventListener("change", onFiltroChange);
+            if (ordenProd) ordenProd.addEventListener("change", onFiltroChange);
 
             if (busquedaGlobal && buscador) {
                 busquedaGlobal.addEventListener("input", function () {
                     buscador.value = this.value;
-                    aplicarFiltros();
+                    aplicarFiltros(true);
                 });
             }
         });
@@ -454,7 +574,6 @@
     <div class="footer-container">
         <div class="footer-col footer-brand">
             <div class="footer-logo-box">
-                <!-- Imagen enlazada y con tamaño controlado para que no quede gigante -->
                 <a href="Quienes.Somos.html">
                     <img src="assets/2+2.png" alt="Logo Equipo 2+2" class="footer-logo" style="max-width: 55px; height: auto; display: block;">
                 </a>
@@ -464,7 +583,6 @@
         </div>
 
         <div class="footer-col">
-            <!-- Título y texto con enlace a Quienes.Somos.html -->
             <h4><a href="Quienes.Somos.html" style="color: inherit; text-decoration: none;">¿Quiénes somos?</a></h4>
             <p>
                 Somos expertos en análisis de logística y optimización de procesos dedicados al desarrollo y soporte de sistemas eficientes. 
