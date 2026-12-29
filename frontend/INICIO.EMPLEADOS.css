@@ -656,3 +656,66 @@
         grid-template-columns: repeat(2, 1fr);
     }
 }
+/* Contenedor píldora uniforme */
+.product-actions-zone .quantity-control {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px;
+    padding: 3px 6px;
+    border-radius: 10px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+    background: var(--surface-2, rgba(255, 255, 255, 0.04));
+}
+
+/* Input integrado sin caja extra */
+.product-actions-zone .qty-input {
+    width: 44px;
+    height: 28px;
+    padding: 0 4px;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: textfield;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.product-actions-zone .qty-input:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.product-actions-zone .qty-input:focus {
+    outline: none;
+    background: rgba(255, 255, 255, 0.09);
+    border-color: var(--accent, #f59e0b);
+}
+
+/* Ocultar flechas nativas en Chrome, Edge, Safari y Firefox */
+.product-actions-zone .qty-input::-webkit-outer-spin-button,
+.product-actions-zone .qty-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Ajuste para modo claro si tu tema usa .dark-mode en <html> */
+html:not(.dark-mode) .product-actions-zone .quantity-control {
+    border-color: rgba(15, 23, 42, 0.14);
+    background: rgba(15, 23, 42, 0.03);
+}
+
+html:not(.dark-mode) .product-actions-zone .qty-input:hover {
+    background: rgba(15, 23, 42, 0.05);
+}
+
+html:not(.dark-mode) .product-actions-zone .qty-input:focus {
+    background: #ffffff;
+}
