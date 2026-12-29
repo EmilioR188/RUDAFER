@@ -117,7 +117,7 @@ async function agregarProductoPorCodigo() {
         // Se consulta estrictamente el inventario y stock de la sucursal actual
         const response = await fetch(`https://rudafer-api.onrender.com/api/productos?idSucursal=${idSucursal}`);
         if (!response.ok) throw new Error('Error al conectar con el inventario de la sucursal');
-        
+
         const catalogo = await response.json();
         const productoEncontrado = catalogo.find(p => p.codigo === codigo || p.idProducto == codigo);
 
@@ -161,7 +161,28 @@ async function agregarProductoPorCodigo() {
     }
 }
 
-// 4. RENDERIZAR CARRITO EN LA VISTA
+// 4. ACTUALIZAR TOTALES Y SUBTOTALES SIN DESTRUIR EL INPUT ACTIVO
+function actualizarTotalesVista() {
+    let totalGeneral = 0;
+    let cantidadTotalItems = 0;
+
+    carritoVenta.forEach((item, index) => {
+        const subtotal = item.precioVenta * item.cantidad;
+        totalGeneral += subtotal;
+        cantidadTotalItems += item.cantidad;
+
+        const subtotalEl = document.getElementById(`subtotal-${index}`);
+        if (subtotalEl) {
+            subtotalEl.textContent = `$${subtotal.toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
+        }
+    });
+
+    saleTotalEl.textContent = `$${totalGeneral.toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
+    checkoutTotalEl.textContent = `$${totalGeneral.toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
+    productCountEl.textContent = cantidadTotalItems;
+}
+
+// 5. RENDERIZAR CARRITO EN LA VISTA (CON INPUT NUMÉRICO EDITABLE)
 function renderizarCarrito() {
     contenedorProductos.innerHTML = '';
 
@@ -177,14 +198,8 @@ function renderizarCarrito() {
         return;
     }
 
-    let totalGeneral = 0;
-    let cantidadTotalItems = 0;
-
     carritoVenta.forEach((item, index) => {
         const subtotal = item.precioVenta * item.cantidad;
-        totalGeneral += subtotal;
-        cantidadTotalItems += item.cantidad;
-
         const inicial = item.nombre ? item.nombre.charAt(0).toUpperCase() : 'P';
 
         contenedorProductos.innerHTML += `
@@ -198,12 +213,25 @@ function renderizarCarrito() {
                 </div>
                 <div class="product-actions-zone">
                     <div class="quantity-control">
-                        <button type="button" class="quantity-button" onclick="cambiarCantidad(${index}, -1)">−</button>
-                        <span>${item.cantidad}</span>
-                        <button type="button" class="quantity-button" onclick="cambiarCantidad(${index}, 1)">+</button>
+                        <button type="button" class="quantity-button" onclick="cambiarCantidad(${index}, -1)" aria-label="Restar cantidad">−</button>
+                        <input
+                            type="number"
+                            class="qty-input"
+                            min="1"
+                            max="${item.stockMaximo}"
+                            step="1"
+                            inputmode="numeric"
+                            value="${item.cantidad}"
+                            aria-label="Cantidad de ${item.nombre}"
+                            onfocus="this.select()"
+                            oninput="escribirCantidad(${index}, this)"
+                            onblur="confirmarCantidad(${index}, this)"
+                            onkeydown="manejarTeclaCantidad(event, ${index}, this)"
+                        >
+                        <button type="button" class="quantity-button" onclick="cambiarCantidad(${index}, 1)" aria-label="Sumar cantidad">+</button>
                     </div>
-                    <div class="product-subtotal-price">
-                        $${subtotal.toLocaleString('es-AR')}
+                    <div class="product-subtotal-price" id="subtotal-${index}">
+                        $${subtotal.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
                     </div>
                     <button type="button" class="delete-product" onclick="eliminarDelCarrito(${index})" aria-label="Eliminar producto">×</button>
                 </div>
@@ -211,14 +239,14 @@ function renderizarCarrito() {
         `;
     });
 
-    saleTotalEl.textContent = `$${totalGeneral.toLocaleString('es-AR', {minimumFractionDigits: 2})}`;
-    checkoutTotalEl.textContent = `$${totalGeneral.toLocaleString('es-AR', {minimumFractionDigits: 2})}`;
-    productCountEl.textContent = cantidadTotalItems;
+    actualizarTotalesVista();
 }
 
-// 5. MODIFICAR CANTIDADES DESDE LOS BOTONES + / -
+// 6. MODIFICAR CANTIDADES DESDE LOS BOTONES + / - O TECLADO
 window.cambiarCantidad = function(index, delta) {
     const item = carritoVenta[index];
+    if (!item) return;
+
     const nuevaCantidad = item.cantidad + delta;
 
     if (nuevaCantidad <= 0) {
@@ -235,13 +263,67 @@ window.cambiarCantidad = function(index, delta) {
     renderizarCarrito();
 };
 
-// 6. ELIMINAR ITEM DEL CARRITO
+window.escribirCantidad = function(index, inputEl) {
+    const item = carritoVenta[index];
+    if (!item) return;
+
+    const raw = inputEl.value.trim();
+    if (raw === '') return; // Permite borrar para escribir un número nuevo
+
+    let parsed = parseInt(raw, 10);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+
+    if (parsed > item.stockMaximo) {
+        parsed = item.stockMaximo;
+        inputEl.value = String(parsed);
+        alert("No puedes superar el stock disponible en esta sucursal (" + item.stockMaximo + " u.).");
+    }
+
+    item.cantidad = parsed;
+    actualizarTotalesVista();
+};
+
+window.confirmarCantidad = function(index, inputEl) {
+    const item = carritoVenta[index];
+    if (!item) return;
+
+    const raw = inputEl.value.trim();
+    let parsed = parseInt(raw, 10);
+
+    if (!Number.isFinite(parsed) || parsed < 1) {
+        parsed = 1;
+    } else if (parsed > item.stockMaximo) {
+        parsed = item.stockMaximo;
+        alert("No puedes superar el stock disponible en esta sucursal (" + item.stockMaximo + " u.).");
+    }
+
+    item.cantidad = parsed;
+    inputEl.value = String(parsed);
+    actualizarTotalesVista();
+};
+
+window.manejarTeclaCantidad = function(event, index, inputEl) {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        confirmarCantidad(index, inputEl);
+        inputBarcode?.focus();
+    }
+};
+
+// Evitar cambios accidentales con la rueda del mouse en inputs de cantidad
+contenedorProductos.addEventListener('wheel', (e) => {
+    if (e.target.classList.contains('qty-input')) {
+        e.preventDefault();
+    }
+}, { passive: false });
+
+// 7. ELIMINAR ITEM DEL CARRITO
 window.eliminarDelCarrito = function(index) {
     carritoVenta.splice(index, 1);
     renderizarCarrito();
 };
 
-// 7. VACIAR CARRITO Y CANCELAR VENTA
+// 8. VACIAR CARRITO Y CANCELAR VENTA
 document.querySelector('.clear-cart-btn').addEventListener('click', () => {
     if (carritoVenta.length > 0 && confirm("¿Estás seguro de vaciar el carrito?")) {
         carritoVenta = [];
@@ -261,16 +343,16 @@ document.querySelector('.cancel-sale-btn').addEventListener('click', () => {
     }
 });
 
-// 8. CARGAR ESTADÍSTICAS REALES CONSULTANDO POR ID_EMPLEADO
+// 9. CARGAR ESTADÍSTICAS REALES CONSULTANDO POR ID_EMPLEADO
 async function cargarEstadisticasEmpleado() {
     try {
         const idEmpleado = obtenerIdEmpleado();
         const response = await fetch(`https://rudafer-api.onrender.com/api/empleado/stats?ID_Empleado=${idEmpleado}`);
-        
+
         if (response.ok) {
             const data = await response.json();
             if (summarySalesEl) summarySalesEl.textContent = data.ventasRealizadas || 0;
-            if (summaryCommissionEl) summaryCommissionEl.textContent = `$${(data.comisionAcumulada || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+            if (summaryCommissionEl) summaryCommissionEl.textContent = `$${(data.comisionAcumulada || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         } else {
             if (summarySalesEl) summarySalesEl.textContent = '0';
             if (summaryCommissionEl) summaryCommissionEl.textContent = '$0';
@@ -291,7 +373,7 @@ async function cargarHistorialVentasHoy() {
     try {
         const idEmpleado = obtenerIdEmpleado();
         const response = await fetch(`https://rudafer-api.onrender.com/api/empleado/ventas-hoy?ID_Empleado=${idEmpleado}`);
-        
+
         if (response.ok) {
             const ventas = await response.json();
             if (contadorHistorial) {
@@ -317,7 +399,7 @@ async function cargarHistorialVentasHoy() {
                     <tr>
                         <td>${idFormateado}</td>
                         <td>${v.hora}</td>
-                        <td>$${v.total.toLocaleString('es-AR', {minimumFractionDigits: 2})}</td>
+                        <td>$${v.total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</td>
                         <td>${metodoTexto}</td>
                         <td>
                             <span class="tag entrada" style="background: rgba(41,153,90,.1); color: var(--success, #29995a); padding: 4px 8px; border-radius: 4px; font-weight: 700; font-size: 11px;">
@@ -333,7 +415,7 @@ async function cargarHistorialVentasHoy() {
     }
 }
 
-// 9. FINALIZAR COMPRA ENVIANDO ID_PAGO, CUOTAS Y SUCURSAL ACTIVA AL BACKEND
+// 10. FINALIZAR COMPRA ENVIANDO ID_PAGO, CUOTAS Y SUCURSAL ACTIVA AL BACKEND
 btnFinalizar.addEventListener('click', async () => {
     if (carritoVenta.length === 0) {
         alert("El carrito está vacío. Agregá productos antes de finalizar.");
@@ -344,6 +426,11 @@ btnFinalizar.addEventListener('click', async () => {
         alert("Por favor, seleccioná un método de pago.");
         return;
     }
+
+    // Normaliza cualquier input que haya quedado con foco o vacío justo antes de enviar
+    document.querySelectorAll('#sale-products .qty-input').forEach((inputEl, idx) => {
+        if (carritoVenta[idx]) confirmarCantidad(idx, inputEl);
+    });
 
     const totalVenta = carritoVenta.reduce((acc, item) => acc + (item.precioVenta * item.cantidad), 0);
     const idEmpleado = obtenerIdEmpleado();
@@ -373,7 +460,7 @@ btnFinalizar.addEventListener('click', async () => {
 
         if (respuesta.ok && resultado.exito) {
             alert("¡Venta finalizada con éxito! Se registró el cobro, se descontó el stock de la sucursal y se actualizó la comisión.");
-            
+
             // Limpiamos carrito y reseteamos selecciones de pago
             carritoVenta = [];
             renderizarCarrito();
@@ -382,8 +469,8 @@ btnFinalizar.addEventListener('click', async () => {
             selectedPaymentText.textContent = 'Sin seleccionar';
             paymentButtons.forEach(btn => btn.classList.remove('active'));
             cardOptions.classList.remove('visible');
-            
-            cargarEstadisticasEmpleado(); 
+
+            cargarEstadisticasEmpleado();
             cargarHistorialVentasHoy(); // Actualiza la tabla inferior automáticamente
         } else {
             alert("Error al procesar la venta en el servidor.");
